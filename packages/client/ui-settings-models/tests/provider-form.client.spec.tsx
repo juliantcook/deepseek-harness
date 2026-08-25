@@ -112,6 +112,8 @@ function scriptedFace(options: {
       set,
       unset: vi.fn(),
     },
+    authorization: { list: vi.fn(() => Promise.resolve(ok({ entries: [] }))) },
+    respond: vi.fn(),
   }
   return { face, discover, mutate, set, namespace }
 }

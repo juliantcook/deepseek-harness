@@ -89,3 +89,21 @@ export interface AuthorizationEntry {
   /** Whether an attempt for this key is running right now. */
   inFlight: boolean
 }
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * An authorization attempt claimed its credential key.
+     * @mode emit
+     * @param key - Credential record the running flow will write.
+     */
+    'authorization/started'(key: CredentialKey): void
+    /**
+     * One authorization attempt released its credential key.
+     * @mode emit
+     * @param key - Credential record the finished flow writes.
+     * @param settlement - Terminal outcome visible to observers.
+     */
+    'authorization/settled'(key: CredentialKey, settlement: AuthorizationSettlement): void
+  }
+}

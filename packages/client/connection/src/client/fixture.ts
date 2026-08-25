@@ -3037,6 +3037,12 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         return ok(request, {})
       },
     },
+    authorization: {
+      list: request => ok(request, { entries: [] }),
+      cancel: request => ok(request, {}),
+      disconnect: request => ok(request, {}),
+      begin: async function* () {},
+    },
     llm: {
       providers: request => ok(request, {
         providers: [
@@ -3224,6 +3230,9 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'credentials.describe': return this.api.credentials.describe(request)
       case 'credentials.set': return this.api.credentials.set(request)
       case 'credentials.unset': return this.api.credentials.unset(request)
+      case 'authorization.list': return this.api.authorization.list(request)
+      case 'authorization.cancel': return this.api.authorization.cancel(request)
+      case 'authorization.disconnect': return this.api.authorization.disconnect(request)
       case 'llm.providers': return this.api.llm.providers(request)
       case 'llm.models': return this.api.llm.models(request)
       case 'llm.discoverModels': return this.api.llm.discoverModels(request, signal)

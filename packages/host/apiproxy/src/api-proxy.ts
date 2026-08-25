@@ -37,7 +37,7 @@ import {
 import type { PresetBearingSession } from '@deepseek-ai/dsh-agent-presets'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {
-  ApiProxy, ConfigurableProviderView, CredentialView, GoalRef, HistoryEntry, HostFrame,
+  ApiProxy, AuthorizationFrame, ConfigurableProviderView, CredentialView, GoalRef, HistoryEntry, HostFrame,
   ModelCatalogFailure, ModelProviderGroup,
   ModelReasoning, MuxFrame, PromptContentPart, QuestionResponsePayload, SessionListMetadata, SessionProjectionsBlock, SessionSearchItem,
   QueuedInboxItem, SessionSummary, SettingsNamespaceView, SubagentAddress, JobView, ToolEventView,
@@ -82,6 +82,9 @@ import type {} from '@deepseek-ai/dsh-skill'
 import { SettingsConflictError, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsDescriptor, SettingsNamespace, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import type { CredentialKey } from '@deepseek-ai/dsh-credentials/types'
+import { AuthorizationDeclinedError } from '@deepseek-ai/dsh-authorization'
+import type { AuthorizationNotice, AuthorizationPrompt } from '@deepseek-ai/dsh-authorization/types'
 // Value edge: the rename impl narrows the title service's validation failure; the import also resolves `ctx.get('sessionTitle')`.
 import { SessionTitleInvalidError } from '@deepseek-ai/dsh-session-title'
 import type { CallId } from '@deepseek-ai/dsh-llm/brand'
@@ -93,6 +96,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import { approvalResponsePayloadSchema } from './api/approvals.schema.ts'
 import { imageLimitsProjectionSchema, sessionListMetadataProjectionSchema } from './api/sessions.schema.ts'
 import { questionResponsePayloadSchema } from './api/questions.schema.ts'
+import { authorizationPromptResponseSchema } from './api/authorization.schema.ts'
 import type { ClientResponse, RpcError, RpcReceipt, RpcRequest, RpcResponse } from './api/rpc.ts'
 import { RpcId } from './api/rpc.ts'
 import type {
@@ -653,6 +657,13 @@ interface PendingQuestion {
   onAbort?: () => void
 }
 
+/** One request-owned authorization prompt awaiting a browser response. */
+interface PendingAuthorizationPrompt {
+  key: CredentialKey
+  resolve(answer: string): void
+  reject(error: Error): void
+}
+
 /** Validate one answer batch against the exact question request it resolves. */
 function matchesQuestions(payload: QuestionResponsePayload, pending: PendingQuestion): boolean {
   if (payload.sessionId !== pending.sessionId) return false
@@ -1070,6 +1081,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
   let workspaceCreationChain = Promise.resolve()
   const pendingQuestions = new Map<RpcId, PendingQuestion>()
   const pendingApprovals = new Map<RpcId, PendingApproval>()
+  const pendingAuthorizationPrompts = new Map<RpcId, PendingAuthorizationPrompt>()
   const muxQueues = new Set<FrameQueue<RpcRequest<MuxFrame>>>()
   const imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
 
@@ -3265,6 +3277,158 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       },
     },
 
+    authorization: {
+      async list(request) {
+        const authorization = ctx.get('authorization')
+        const credentials = ctx.get('credentials')
+        if (authorization === undefined || credentials === undefined) return ok(request, { entries: [] })
+        const entries = await Promise.all(authorization.list().map(async (entry) => {
+          const stored = await credentials.describeRecord(entry.key)
+          return {
+            ...entry,
+            methods: [...entry.methods],
+            configured: stored.configured,
+            writable: stored.writable,
+          }
+        }))
+        return ok(request, { entries })
+      },
+
+      cancel(request) {
+        const authorization = ctx.get('authorization')
+        if (authorization === undefined || authorization.describe(request.payload.key) === undefined) {
+          return Promise.resolve(err(request, {
+            code: 'authorization-failed',
+            message: `no authorization flow is registered for "${request.payload.key}"`,
+            details: { key: request.payload.key, providerCode: 'NO_FLOW' },
+          }))
+        }
+        authorization.cancel(request.payload.key)
+        return Promise.resolve(ok(request, {}))
+      },
+
+      async disconnect(request) {
+        const authorization = ctx.get('authorization')
+        const credentials = ctx.get('credentials')
+        if (authorization === undefined || authorization.describe(request.payload.key) === undefined) {
+          return err(request, {
+            code: 'authorization-failed',
+            message: `no authorization flow is registered for "${request.payload.key}"`,
+            details: { key: request.payload.key, providerCode: 'NO_FLOW' },
+          })
+        }
+        if (credentials === undefined) return err(request, credentialsAbsent())
+        const stored = await credentials.describeRecord(request.payload.key)
+        if (!stored.writable) {
+          return err(request, {
+            code: 'authorization-failed',
+            message: `credential record "${request.payload.key}" is not writable`,
+            details: { key: request.payload.key, providerCode: 'NOT_WRITABLE' },
+          })
+        }
+        await credentials.deleteRecord(request.payload.key)
+        return ok(request, {})
+      },
+
+      begin(request, signal) {
+        const queue = new FrameQueue<RpcRequest<AuthorizationFrame>>()
+        const authorization = ctx.get('authorization')
+        const promptIds = new Set<RpcId>()
+        let ownsAttempt = false
+
+        const rejectPrompts = (error: Error): void => {
+          for (const rpcId of promptIds) {
+            const pending = pendingAuthorizationPrompts.get(rpcId)
+            pendingAuthorizationPrompts.delete(rpcId)
+            pending?.reject(error)
+          }
+          promptIds.clear()
+        }
+        const push = (payload: AuthorizationFrame): void => { queue.push(frame(payload)) }
+
+        if (authorization === undefined) {
+          push({
+            type: 'authorization/failed',
+            error: {
+              code: 'authorization-failed',
+              message: 'authorization service is not available',
+              details: { key: request.payload.key, providerCode: 'NO_SERVICE' },
+            },
+          })
+          queue.end()
+        } else {
+          const interaction = {
+            notify(notice: AuthorizationNotice): void {
+              push({ type: 'authorization/notice', notice })
+            },
+            prompt(prompt: AuthorizationPrompt): Promise<string> {
+              return new Promise<string>((resolve, reject) => {
+                const { signal: promptSignal, ...wirePrompt } = prompt
+                const rpcId = RpcId(randomUUID())
+                const remove = (): void => {
+                  pendingAuthorizationPrompts.delete(rpcId)
+                  promptIds.delete(rpcId)
+                }
+                const onAbort = (): void => {
+                  remove()
+                  reject(new Error('the authorization prompt was withdrawn'))
+                  push({ type: 'authorization/prompt-withdrawn', promptRpcId: rpcId })
+                }
+                promptSignal?.addEventListener('abort', onAbort, { once: true })
+                pendingAuthorizationPrompts.set(rpcId, {
+                  key: request.payload.key,
+                  resolve(answer) {
+                    promptSignal?.removeEventListener('abort', onAbort)
+                    remove()
+                    resolve(answer)
+                  },
+                  reject(error) {
+                    promptSignal?.removeEventListener('abort', onAbort)
+                    remove()
+                    reject(error)
+                  },
+                })
+                promptIds.add(rpcId)
+                queue.push({
+                  rpcId,
+                  payload: { type: 'authorization/prompt', prompt: wirePrompt },
+                })
+              })
+            },
+          }
+          const wasInFlight = authorization.describe(request.payload.key)?.inFlight === true
+          const attempt = authorization.begin({ ...request.payload, interaction, signal })
+          ownsAttempt = !wasInFlight && authorization.describe(request.payload.key)?.inFlight === true
+          void attempt.then(
+            (outcome) => { push({ type: 'authorization/settled', status: outcome.status }) },
+            (error: unknown) => {
+              push({
+                type: 'authorization/failed',
+                error: {
+                  code: 'authorization-failed',
+                  message: error instanceof Error ? error.message : String(error),
+                  details: {
+                    key: request.payload.key,
+                    ...typeof (error as { code?: unknown } | null)?.code === 'string'
+                      ? { providerCode: (error as { code: string }).code }
+                      : {},
+                  },
+                },
+              })
+            },
+          ).finally(() => {
+            rejectPrompts(new Error('the authorization attempt ended'))
+            queue.end()
+          })
+        }
+
+        return queue.iterate(signal, () => {
+          rejectPrompts(new AuthorizationDeclinedError('the authorization page disconnected'))
+          if (ownsAttempt) authorization?.cancel(request.payload.key)
+        })
+      },
+    },
+
     llm: {
       providers(request) {
         const registered = ctx.llm.listProviders()
@@ -3278,6 +3442,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           settingsPath: [...entry.settingsPath],
           active: active.has(entry.provider),
           ...entry.declared === undefined ? {} : { declared: entry.declared },
+          ...entry.authorizationKey === undefined ? {} : { authorizationKey: entry.authorizationKey },
         }))
         // Routes registered without a directory declaration still appear —
         // they exist and serve models — just with no settings address. No
@@ -3592,8 +3757,21 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     },
 
     respond(message: ClientResponse): Promise<RpcReceipt> {
-      // Route by the echoed rpcId (the wire correlation): approvals first,
-      // then questions — the two registries share one id space of UUIDs.
+      // Route by the echoed rpcId; all answerable frames share one id space.
+      const authorizationPrompt = pendingAuthorizationPrompts.get(message.rpcId)
+      if (authorizationPrompt !== undefined) {
+        if (!message.result.ok) {
+          if (message.result.error.code !== 'cancelled') {
+            return Promise.resolve({ accepted: false, reason: 'bad-response' })
+          }
+          authorizationPrompt.reject(new AuthorizationDeclinedError())
+          return Promise.resolve({ accepted: true })
+        }
+        const parsed = authorizationPromptResponseSchema.safeParse(message.result.value)
+        if (!parsed.success) return Promise.resolve({ accepted: false, reason: 'bad-response' })
+        authorizationPrompt.resolve(parsed.data.answer)
+        return Promise.resolve({ accepted: true })
+      }
       const approval = pendingApprovals.get(message.rpcId)
       if (approval !== undefined) {
         if (!message.result.ok) return Promise.resolve({ accepted: false, reason: 'bad-response' })

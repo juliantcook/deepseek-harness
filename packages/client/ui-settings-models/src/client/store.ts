@@ -7,7 +7,7 @@
  */
 
 import type {
-  ConfigurableProviderView, CredentialView, IApiClient, SettingsNamespaceView,
+  AuthorizationEntryView, ConfigurableProviderView, CredentialView, IApiClient, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
@@ -32,6 +32,8 @@ export interface ProviderRow {
   apiKeyEnv: string | undefined
   /** Credential state for {@link apiKeyEnv}, once described. */
   credential: CredentialView | undefined
+  /** Interactive authorization state when the adapter owns an OAuth flow. */
+  authorization: AuthorizationEntryView | undefined
 }
 
 /** Page snapshot. */
@@ -119,7 +121,7 @@ export class ModelsSettingsStore {
    * @param describeFace - the shared mirror's describe face (namespace views and writability).
    */
   constructor(
-    private readonly api: Pick<IApiClient, 'settings' | 'credentials' | 'llm'>,
+    private readonly api: Pick<IApiClient, 'settings' | 'credentials' | 'authorization' | 'llm'>,
     private readonly schema: SettingsSchemaOperations,
     private readonly describeFace: SettingsDescribeFace,
   ) {}
@@ -136,19 +138,23 @@ export class ModelsSettingsStore {
     const generation = ++this.generation
     this.store.update((s) => { s.status = 'loading'; s.error = null })
     let providers: ConfigurableProviderView[]
+    let authorizationEntries: ReadonlyMap<string, AuthorizationEntryView>
     let writable: boolean
     let views: readonly SettingsNamespaceView[]
     try {
-      const [providersResponse] = await Promise.all([
+      const [providersResponse, authorizationResponse] = await Promise.all([
         this.api.llm.providers({}),
+        this.api.authorization.list({}),
         this.describeFace.ensure(),
       ])
       if (!providersResponse.result.ok) throw new Error(providersResponse.result.error.message)
+      if (!authorizationResponse.result.ok) throw new Error(authorizationResponse.result.error.message)
       const mirrored = this.describeFace.getSnapshot()
       if (mirrored.view === undefined) {
         throw new Error(mirrored.error ?? 'settings are unavailable in this browser')
       }
       providers = providersResponse.result.value.providers
+      authorizationEntries = new Map(authorizationResponse.result.value.entries.map(entry => [entry.key, entry]))
       writable = mirrored.view.writable
       views = mirrored.view.namespaces
     } catch (error) {
@@ -174,6 +180,9 @@ export class ModelsSettingsStore {
         removable,
         apiKeyEnv: apiKeyEnvOf(namespace, entry.settingsPath, this.schema),
         credential: undefined,
+        authorization: entry.authorizationKey === undefined
+          ? undefined
+          : authorizationEntries.get(entry.authorizationKey),
       }
     })
     const refs = [...new Set(rows.flatMap(row => row.apiKeyEnv === undefined ? [] : [row.apiKeyEnv]))]
@@ -220,6 +229,7 @@ export class ModelsSettingsStore {
  */
 export function providerUsable(row: ProviderRow): boolean {
   if (!row.entry.active) return false
+  if (row.entry.authorizationKey !== undefined) return row.authorization?.configured === true
   if (row.apiKeyEnv === undefined) return true
   return row.credential?.configured === true
 }

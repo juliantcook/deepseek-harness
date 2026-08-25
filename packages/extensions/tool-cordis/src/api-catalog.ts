@@ -2489,9 +2489,17 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'authorization/settled',
     mode: 'emit',
     signature: '\'authorization/settled\'(key: CredentialKey, settlement: AuthorizationSettlement): void',
-    summary: 'One authorization attempt has finished and released its key.',
-    description: 'One authorization attempt has finished and released its key. Fires for every terminal outcome, failures included, so a surface watching a key it did not start (a second browser tab) learns the attempt is over.',
-    parameters: [{ name: 'key', description: 'the credential record the finished attempt was authorizing.' }, { name: 'settlement', description: 'how it ended, including the `failed` case its caller sees as a thrown error.' }],
+    summary: 'One authorization attempt released its credential key.',
+    description: 'One authorization attempt released its credential key.',
+    parameters: [{ name: 'key', description: 'Credential record the finished flow writes.' }, { name: 'settlement', description: 'Terminal outcome visible to observers.' }],
+  },
+  {
+    name: 'authorization/started',
+    mode: 'emit',
+    signature: '\'authorization/started\'(key: CredentialKey): void',
+    summary: 'An authorization attempt claimed its credential key.',
+    description: 'An authorization attempt claimed its credential key.',
+    parameters: [{ name: 'key', description: 'Credential record the running flow will write.' }],
   },
   {
     name: 'commands/change',
@@ -3607,7 +3615,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmConfigurableProvider',
-    declaration: 'export interface LlmConfigurableProvider {\n    provider: string;\n    displayName: string;\n    settingsNs: string;\n    settingsPath: readonly string[];\n    declared?: boolean;\n}',
+    declaration: 'export interface LlmConfigurableProvider {\n    provider: string;\n    displayName: string;\n    settingsNs: string;\n    settingsPath: readonly string[];\n    authorizationKey?: CredentialKey;\n    declared?: boolean;\n}',
   },
   {
     name: 'LlmDiscoveredModel',

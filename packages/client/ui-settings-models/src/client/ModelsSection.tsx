@@ -18,6 +18,7 @@ import type { IApiClient } from '@deepseek-ai/dsh-api-remotes/client'
 import { Button, IconPlusOutline16, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
+import { AuthorizationProviderCard } from './AuthorizationProviderCard.tsx'
 import { deriveKeyRef, messageOf, protocolChoices, providerUsable } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -34,7 +35,7 @@ export interface ModelsSectionInjected {
     snapshot: ModelsSettingsStore['store']
   }
   /** Wire faces the editor writes through. */
-  api: Pick<IApiClient, 'settings' | 'credentials' | 'llm'>
+  api: Pick<IApiClient, 'settings' | 'credentials' | 'authorization' | 'llm' | 'respond'>
   /** Settings schema and immutable path callbacks. */
   schema: SettingsSchemaOperations
   /** Section copy. */
@@ -318,9 +319,13 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
           }
           const open = !adding && editing?.provider === row.entry.provider
           const credentialConfigured = row.credential?.configured === true
+          const authorizationConfigured = row.authorization?.configured === true
           const credentialMissing = !credentialConfigured
             && row.apiKeyEnv !== undefined
             && row.credential?.configured === false
+          const authorizationMissing = row.authorization?.configured === false
+          const configuredLabel = row.authorization === undefined ? t('credentialConfigured') : t('authorizationConnected')
+          const missingLabel = row.authorization === undefined ? t('credentialMissing') : t('authorizationDisconnected')
           return (
             <li key={row.entry.provider} className={styles['rowCard']}>
               <div className={styles['rowHead']}>
@@ -332,22 +337,22 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
                   {row.entry.declared === true
                     ? <span className={styles['rowTag']}>{t('customTag')}</span>
                     : null}
-                  {credentialConfigured
+                  {credentialConfigured || authorizationConfigured
                     ? (
                       <span
                         className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`}
                         role="img"
-                        aria-label={t('credentialConfigured')}
-                        title={t('credentialConfigured')}
+                        aria-label={configuredLabel}
+                        title={configuredLabel}
                       />
                     )
-                    : credentialMissing
+                    : credentialMissing || authorizationMissing
                       ? (
                         <span
                           className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`}
                           role="img"
-                          aria-label={t('credentialMissing')}
-                          title={t('credentialMissing')}
+                          aria-label={missingLabel}
+                          title={missingLabel}
                         />
                       )
                       : null}
@@ -389,15 +394,31 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
                 </span>
               </div>
               {open
-                ? renderProviderEditor({
-                  target,
-                  namespace,
-                  schema,
-                  api,
-                  t,
-                  readOnly: !state.writable,
-                  onClose: (changed) => { closeEditor(changed, target) },
-                })
+                ? row.authorization === undefined
+                  ? renderProviderEditor({
+                    target,
+                    namespace,
+                    schema,
+                    api,
+                    t,
+                    readOnly: !state.writable,
+                    onClose: (changed) => { closeEditor(changed, target) },
+                  })
+                  : (
+                    <AuthorizationProviderCard
+                      provider={target.provider}
+                      displayName={row.authorization.label}
+                      settingsPath={target.settingsPath}
+                      namespace={namespace}
+                      authorization={row.authorization}
+                      profileConfigured={row.configured}
+                      api={api}
+                      controller={controller}
+                      t={t}
+                      readOnly={!state.writable}
+                      onClose={(changed) => { closeEditor(changed, target) }}
+                    />
+                  )
                 : null}
             </li>
           )
@@ -425,19 +446,41 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
                   ))}
                 </select>
               </div>
-              <ProviderEditor
-                key={addTarget.provider}
-                provider={addTarget.provider}
-                displayName={addTarget.displayName}
-                hideTitle
-                namespace={addNamespace}
-                schema={schema}
-                settingsPath={addTarget.settingsPath}
-                api={api}
-                t={t}
-                readOnly={!state.writable}
-                onClose={(changed) => { closeEditor(changed, addTarget) }}
-              />
+              {(() => {
+                const row = addable.find(candidate => candidate.entry.provider === addTarget.provider)
+                return row?.authorization === undefined
+                  ? (
+                    <ProviderEditor
+                      key={addTarget.provider}
+                      provider={addTarget.provider}
+                      displayName={addTarget.displayName}
+                      hideTitle
+                      namespace={addNamespace}
+                      schema={schema}
+                      settingsPath={addTarget.settingsPath}
+                      api={api}
+                      t={t}
+                      readOnly={!state.writable}
+                      onClose={(changed) => { closeEditor(changed, addTarget) }}
+                    />
+                  )
+                  : (
+                    <AuthorizationProviderCard
+                      key={addTarget.provider}
+                      provider={addTarget.provider}
+                      displayName={row.authorization.label}
+                      settingsPath={addTarget.settingsPath}
+                      namespace={addNamespace}
+                      authorization={row.authorization}
+                      profileConfigured={false}
+                      api={api}
+                      controller={controller}
+                      t={t}
+                      readOnly={!state.writable}
+                      onClose={(changed) => { closeEditor(changed, addTarget) }}
+                    />
+                  )
+              })()}
             </div>
           )
           : declaring

@@ -9,6 +9,7 @@
  */
 
 import type { RpcRequest, RpcResponse } from './rpc.ts'
+import type { CredentialKey } from '@deepseek-ai/dsh-credentials/types'
 import type { ModelCatalogFailure, ModelProviderGroup } from './sessions.ts'
 
 /** Wire view of one configurable provider. */
@@ -21,6 +22,8 @@ export interface ConfigurableProviderView {
   settingsNs: string
   /** Path from that section's root to the provider's profile object (empty = whole section). */
   settingsPath: string[]
+  /** Credential-record flow that can authorize this route. */
+  authorizationKey?: CredentialKey
   /** Whether the route is currently registered (its models are requestable). */
   active: boolean
   /**

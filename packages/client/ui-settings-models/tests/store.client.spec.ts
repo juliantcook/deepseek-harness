@@ -67,6 +67,7 @@ function api(overrides: {
       set: () => Promise.resolve(ok({})),
       unset: () => Promise.resolve(ok({})),
     },
+    authorization: { list: () => Promise.resolve(ok({ entries: [] })) },
   }
   const wire = face as never
   return { face: wire, mirror: new SettingsDescribeMirror(wire), seenRefs }

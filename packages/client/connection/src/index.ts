@@ -115,6 +115,10 @@ const PRIVILEGED_METHODS = new Set([
   'credentials.describe',
   'credentials.set',
   'credentials.unset',
+  'authorization.list',
+  'authorization.begin',
+  'authorization.cancel',
+  'authorization.disconnect',
   'llm.discoverModels',
 ])
 

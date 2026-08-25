@@ -14,6 +14,7 @@ import {
   DeepSeekModelsEditor, formatCapacity, modelDrafts, parseCapacity, validateDeepSeekModels,
 } from '../src/client/DeepSeekModelsEditor.tsx'
 import { apiKeyFailure } from '../src/client/apiKey.ts'
+import { AuthorizationProviderCard } from '../src/client/AuthorizationProviderCard.tsx'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { deriveKeyRef, ModelsSettingsStore } from '../src/client/store.ts'
 import type { ProviderRow } from '../src/client/store.ts'
@@ -179,6 +180,8 @@ function scriptedFace(overrides: {
       set,
       unset,
     },
+    authorization: { list: vi.fn(() => Promise.resolve(ok({ entries: [] }))) },
+    respond: vi.fn(),
   }
   return { face, update, replace, mutate, set, unset }
 }
@@ -230,6 +233,37 @@ async function mountDeepSeekCard(overrides: Parameters<typeof scriptedFace>[0] =
 }
 
 describe('ModelsSection', () => {
+  it('renders a ChatGPT subscription sign-in without an API-key field', () => {
+    const scripted = scriptedFace()
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    render(<AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={{
+        key: 'llm-pi-ai/openai-codex' as never,
+        label: 'ChatGPT (Codex)',
+        methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+        inFlight: false,
+        configured: false,
+        writable: true,
+      }}
+      profileConfigured={false}
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />)
+    expect(screen.getByRole('button', { name: en.authorizationSignIn })).toBeTruthy()
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  })
+
   it('renders nothing before the slot injects its dependencies', () => {
     const uninjected = {} as ModelsSectionProps
     render(<ModelsSection {...uninjected} />)

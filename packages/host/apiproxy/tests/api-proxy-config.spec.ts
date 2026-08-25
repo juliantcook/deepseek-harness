@@ -17,7 +17,8 @@ import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SettingsProvider, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
-import { CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import { credentialKey, CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import type {
   CredentialInfo,
   CredentialKey,
@@ -27,7 +28,7 @@ import type {
   CredentialRef,
   ResolvedCredential,
 } from '@deepseek-ai/dsh-credentials'
-import type { HostFrame } from '../src/api/index.ts'
+import type { AuthorizationFrame, HostFrame } from '../src/api/index.ts'
 import type { RpcRequest, RpcResponse } from '../src/api/rpc.ts'
 import { RpcId } from '../src/api/rpc.ts'
 import { AGENT_DEFAULT_MODEL_SETTINGS_NAMESPACE } from '@deepseek-ai/dsh-agent-default-model'
@@ -98,6 +99,7 @@ class MemorySettings extends SettingsProvider {
 /** In-memory credential provider with an env-shadow double for the rejection path. */
 class MemoryCredentials extends CredentialProvider {
   private readonly values = new Map<string, string>()
+  private readonly records = new Map<CredentialKey, CredentialRecord>()
 
   constructor(ctx: ConstructorParameters<typeof CredentialProvider>[0], options?: { shadowed?: string[] }) {
     super(ctx)
@@ -136,28 +138,36 @@ class MemoryCredentials extends CredentialProvider {
     return Promise.resolve()
   }
 
-  // The record half has no wire face on this proxy, so the double answers the
-  // empty store rather than modelling storage the tests never exercise.
-  readRecord(): Promise<CredentialRecord | undefined> {
-    return Promise.resolve(undefined)
+  readRecord(key: CredentialKey): Promise<CredentialRecord | undefined> {
+    return Promise.resolve(this.records.get(key))
   }
 
-  describeRecord(): Promise<CredentialRecordInfo> {
-    return Promise.resolve({ configured: false, writable: true })
+  describeRecord(key: CredentialKey): Promise<CredentialRecordInfo> {
+    const record = this.records.get(key)
+    return Promise.resolve(record === undefined
+      ? { configured: false, writable: true }
+      : { configured: true, kind: record.kind, writable: true })
   }
 
   listRecords(): Promise<readonly CredentialRecordEntry[]> {
-    return Promise.resolve([])
+    return Promise.resolve([...this.records].map(([key, record]) => ({ key, kind: record.kind })))
   }
 
   modifyRecord(
-    _key: CredentialKey,
+    key: CredentialKey,
     mutate: (current: CredentialRecord | undefined) => Promise<CredentialRecord | undefined>,
   ): Promise<CredentialRecord | undefined> {
-    return mutate(undefined)
+    return mutate(this.records.get(key)).then((record) => {
+      if (record !== undefined) {
+        this.records.set(key, record)
+        this.ctx.emit('credentials/record-updated', key)
+      }
+      return record
+    })
   }
 
-  deleteRecord(): Promise<void> {
+  deleteRecord(key: CredentialKey): Promise<void> {
+    if (this.records.delete(key)) this.ctx.emit('credentials/record-updated', key)
     return Promise.resolve()
   }
 }
@@ -206,6 +216,7 @@ async function harness(options?: {
   credentials?: false | { shadowed?: string[] }
   /** Skip the directory registration to exercise a namespace the proxy does not expose. */
   configurableProviders?: false
+  authorization?: boolean
 }): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
@@ -216,6 +227,7 @@ async function harness(options?: {
   await ctx.plugin(LlmRuntime)
   if (options?.settings !== false) await ctx.plugin(MemorySettings, options?.settings)
   if (options?.credentials !== false) await ctx.plugin(MemoryCredentials, options?.credentials)
+  if (options?.authorization === true) await ctx.plugin(AuthorizationService)
   // Model-provider namespaces plus the explicit Web preference and product
   // onboarding allowlists are the proxy's complete settings surface.
   if (options?.configurableProviders !== false) {
@@ -647,6 +659,58 @@ describe('credentials domain', () => {
     expect(setError.details).toEqual({ ref: 'DEEPSEEK_API_KEY' })
     const unsetError = expectErr(await api.credentials.unset(request({ ref: 'DEEPSEEK_API_KEY' })))
     expect(unsetError.code).toBe('credential-rejected')
+  })
+})
+
+describe('authorization domain', () => {
+  it('streams a prompt, commits the grant, and disconnects without removing the flow', async () => {
+    const ctx = await harness({ authorization: true })
+    const key = credentialKey('llm-pi-ai', 'openai-codex')
+    ctx.authorization.registerFlow({
+      key,
+      label: 'ChatGPT (Codex)',
+      methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+      async run(session) {
+        session.notify({ message: 'Open ChatGPT', url: 'https://example.test/login' })
+        expect(await session.prompt({ kind: 'text', message: 'Paste the code' })).toBe('approved')
+        await ctx.credentials.modifyRecord(key, () => Promise.resolve({
+          kind: 'grant', payload: { access: 'secret' },
+        }))
+      },
+    })
+    const api = createApiProxy(ctx, DEFAULTS)
+    expect(expectOk(await api.authorization.list(request({}))).entries).toEqual([{
+      key,
+      label: 'ChatGPT (Codex)',
+      methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+      inFlight: false,
+      configured: false,
+      writable: true,
+    }])
+
+    const abort = new AbortController()
+    const frames: AuthorizationFrame[] = []
+    for await (const envelope of api.authorization.begin(request({ key }), abort.signal)) {
+      frames.push(envelope.payload)
+      if (envelope.payload.type === 'authorization/prompt') {
+        expect(await api.respond({
+          type: 'client-response',
+          rpcId: envelope.rpcId,
+          result: { ok: true, value: { answer: 'approved' } },
+        })).toEqual({ accepted: true })
+      }
+    }
+    expect(frames).toEqual([
+      { type: 'authorization/notice', notice: { message: 'Open ChatGPT', url: 'https://example.test/login' } },
+      { type: 'authorization/prompt', prompt: { kind: 'text', message: 'Paste the code' } },
+      { type: 'authorization/settled', status: 'authorized' },
+    ])
+    expect(expectOk(await api.authorization.list(request({}))).entries[0]?.configured).toBe(true)
+
+    expectOk(await api.authorization.disconnect(request({ key })))
+    const disconnected = expectOk(await api.authorization.list(request({}))).entries[0]
+    expect(disconnected).toMatchObject({ key, configured: false })
+    abort.abort()
   })
 })
 
