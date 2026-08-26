@@ -28,7 +28,7 @@ Web bundle 挂载中立的 authorization 服务，并通过由请求所有的 AP
 
 ## Verification
 
-API proxy 测试覆盖列表、notice 与 prompt stream、关联响应、已观察的 credential 提交、脱敏状态、断开和保留的 flow 注册。模型 store 与组件测试在现有 API-key 提供方旁覆盖 authorization 目录 join。组装后的 Web 模型场景检查真实 bundle 会把 `openai-codex` 加入提供方选择器。
+API proxy 测试覆盖列表、notice 与 prompt stream、关联响应、已观察的 credential 提交、脱敏状态、断开和保留的 flow 注册。fixture 客户端通过其进程内载体消费同一 authorization stream。模型 store 与组件测试在现有 API-key 提供方旁覆盖 authorization 目录 join。组装后的 Web 模型场景检查真实 bundle 会把 `openai-codex` 加入提供方选择器。
 
 ## Consequences
 

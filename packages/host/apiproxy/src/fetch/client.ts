@@ -373,6 +373,17 @@ export abstract class AbstractApiClient implements IApiClient {
     return this.readSse('/api/events.host', signal, hostFrameSchema, onOpen)
   }
 
+  /** Authorization stream opener; virtual for in-process fixture carriers. */
+  protected openAuthorization(
+    payload: Parameters<ApiProxy['authorization']['begin']>[0]['payload'],
+    signal: AbortSignal,
+    onOpen?: () => void,
+  ): AsyncIterable<RpcRequest<AuthorizationFrame>> {
+    const query = new URLSearchParams({ key: payload.key })
+    if (payload.method !== undefined) query.set('method', payload.method)
+    return this.readSse(`/api/authorization.begin?${query}`, signal, authorizationFrameSchema, onOpen)
+  }
+
   /**
    * SSE protocol path: streaming fetch (not EventSource), '\n\n' framing, ServerRequest envelope +
    * frame-schema parse, tap, narrow yield. onOpen fires once the response headers are in and the
@@ -517,11 +528,7 @@ export abstract class AbstractApiClient implements IApiClient {
   readonly authorization: IApiClient['authorization'] = {
     list: (payload, signal) => this.callUnary('authorization.list', payload, signal),
     disconnect: (payload, signal) => this.callUnary('authorization.disconnect', payload, signal),
-    begin: (payload, signal, onOpen) => {
-      const query = new URLSearchParams({ key: payload.key })
-      if (payload.method !== undefined) query.set('method', payload.method)
-      return this.readSse(`/api/authorization.begin?${query}`, signal, authorizationFrameSchema, onOpen)
-    },
+    begin: (payload, signal, onOpen) => this.openAuthorization(payload, signal, onOpen),
   }
 
   readonly events: IApiClient['events'] = {

@@ -28,7 +28,7 @@ The Models card pre-opens a tab from the click gesture, navigates it when the fl
 
 ## Verification
 
-The API proxy test exercises listing, notice and prompt streaming, correlated response, observed credential commit, redacted state, disconnect, and retained flow registration. Models store and component tests cover the joined authorization directory alongside existing API-key providers. The assembled Web Models scenario checks that the real bundle contributes `openai-codex` to the provider picker.
+The API proxy test exercises listing, notice and prompt streaming, correlated response, observed credential commit, redacted state, disconnect, and retained flow registration. The fixture client consumes the same authorization stream through its in-memory carrier. Models store and component tests cover the joined authorization directory alongside existing API-key providers. The assembled Web Models scenario checks that the real bundle contributes `openai-codex` to the provider picker.
 
 ## Consequences
 
