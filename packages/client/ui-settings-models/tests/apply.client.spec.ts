@@ -177,6 +177,9 @@ describe('pushed invalidations', () => {
     await b.ctx.plugin({ inject: [...inject], apply }).await()
     // The fake wire face has no methods: a fetch attempt would throw.
     b.ctx.remote.$dispatch('settings/document-updated', ['llm-pi-ai', 1])
+    b.ctx.remote.$dispatch('authorization/started', ['llm-pi-ai/openai-codex' as never])
+    b.ctx.remote.$dispatch('authorization/settled', ['llm-pi-ai/openai-codex' as never, 'cancelled'])
+    b.ctx.remote.$dispatch('credentials/record-updated', ['llm-pi-ai/openai-codex' as never])
     b.ctx.remote.$dispatch('credentials/reference-updated', ['OPENAI_API_KEY'])
     b.ctx.remote.$dispatch('llm/adapters-updated', [])
     b.ctx.emit('connection/reset')
@@ -212,6 +215,25 @@ describe('pushed invalidations', () => {
     const load = vi.spyOn(injected.controller, 'load').mockResolvedValue()
     b.ctx.remote.$dispatch('credentials/reference-updated', ['DEEPSEEK_API_KEY'])
     expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes authorization state after another tab changes an attempt or record', async () => {
+    const b = await bench()
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const entry = b.slots.entries('settings.section')[0]!
+    const injected = (
+      entry.inject as unknown as
+      () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected
+    )()
+    injected.controller.store.update((state) => { state.status = 'ready' })
+    const load = vi.spyOn(injected.controller, 'load').mockResolvedValue()
+
+    b.ctx.remote.$dispatch('authorization/started', ['llm-pi-ai/openai-codex' as never])
+    b.ctx.remote.$dispatch('authorization/settled', ['llm-pi-ai/openai-codex' as never, 'authorized'])
+    b.ctx.remote.$dispatch('credentials/record-updated', ['llm-pi-ai/openai-codex' as never])
+
+    expect(load).toHaveBeenCalledTimes(3)
   })
 
   it('welcome state follows the shared mirror across document commits', async () => {
@@ -282,7 +304,13 @@ describe('pushed invalidations', () => {
       rpcId: 'apply-models-providers' as never,
       result: { ok: true as const, value: { providers: [] } },
     }))
-    const b = await bench(true, { describe }, { llm: { providers } })
+    const authorization = {
+      list: vi.fn(() => Promise.resolve({
+        rpcId: 'apply-models-authorization' as never,
+        result: { ok: true as const, value: { entries: [] } },
+      })),
+    }
+    const b = await bench(true, { describe }, { llm: { providers }, authorization })
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
     const entry = b.slots.entries('settings.section')

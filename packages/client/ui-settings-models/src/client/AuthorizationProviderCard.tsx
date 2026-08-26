@@ -32,13 +32,13 @@ interface PendingPrompt {
 /** Render and drive one request-scoped authorization conversation. */
 export function AuthorizationProviderCard(props: AuthorizationProviderCardProps): ReactNode {
   const { authorization, api, controller, namespace, settingsPath, t } = props
-  const [busy, setBusy] = useState(authorization.inFlight)
-  const [authorized, setAuthorized] = useState(authorization.configured)
+  const [ownedBusy, setOwnedBusy] = useState(false)
   const [notice, setNotice] = useState<{ message: string; url?: string; code?: string }>()
   const [prompt, setPrompt] = useState<PendingPrompt>()
   const [answer, setAnswer] = useState('')
   const [failure, setFailure] = useState<string>()
   const cancellation = useRef<AbortController>()
+  const busy = ownedBusy || authorization.inFlight
 
   useEffect(() => () => { cancellation.current?.abort() }, [])
 
@@ -57,7 +57,7 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
     setFailure(undefined)
     setNotice(undefined)
     setPrompt(undefined)
-    setBusy(true)
+    setOwnedBusy(true)
     const popup = window.open('about:blank', '_blank')
     if (popup !== null) popup.opener = null
     const attemptController = new AbortController()
@@ -81,7 +81,6 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
           } else if (frame.type === 'authorization/failed') {
             throw new Error(frame.error.message)
           } else if (frame.status === 'authorized') {
-            setAuthorized(true)
             try {
               await activate()
               await controller.load()
@@ -97,7 +96,7 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
       } finally {
         popup?.close()
         cancellation.current = undefined
-        setBusy(false)
+        setOwnedBusy(false)
       }
     })()
   }
@@ -121,7 +120,6 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
     setFailure(undefined)
     void api.authorization.disconnect({ key: authorization.key }).then(async (response) => {
       if (!response.result.ok) throw new Error(response.result.error.message)
-      setAuthorized(false)
       await controller.load()
       props.onClose(true)
     }).catch((error: unknown) => { setFailure(error instanceof Error ? error.message : String(error)) })
@@ -173,7 +171,7 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
       <div className={styles['cardActions']}>
         {busy
           ? <button type="button" className={styles['secondaryButton']} onClick={cancel}>{t('cancel')}</button>
-          : authorized
+          : authorization.configured
             ? (
               <>
                 {!props.profileConfigured

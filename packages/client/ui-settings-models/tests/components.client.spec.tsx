@@ -376,6 +376,44 @@ describe('ModelsSection', () => {
     await waitFor(() => { expect(popup.close).toHaveBeenCalledOnce() })
   })
 
+  it('follows refreshed authorization state while the card remains open', () => {
+    const scripted = scriptedFace()
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    const authorization = {
+      key: 'llm-pi-ai/openai-codex' as never,
+      label: 'ChatGPT (Codex)',
+      methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+      inFlight: false,
+      configured: false,
+      writable: true,
+    }
+    const card = (state: typeof authorization) => <AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={state}
+      profileConfigured
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />
+    const view = render(card(authorization))
+    expect(screen.getByRole('button', { name: en.authorizationSignIn })).toBeTruthy()
+
+    view.rerender(card({ ...authorization, inFlight: true }))
+    expect(screen.getByRole('button', { name: en.cancel })).toBeTruthy()
+
+    view.rerender(card({ ...authorization, configured: true }))
+    expect(screen.getByRole('button', { name: en.authorizationDisconnect })).toBeTruthy()
+  })
+
   it('renders nothing before the slot injects its dependencies', () => {
     const uninjected = {} as ModelsSectionProps
     render(<ModelsSection {...uninjected} />)
