@@ -5,11 +5,9 @@ import type { HostFrame } from '@deepseek-ai/dsh-host-apiproxy/api'
 import { isTrustedApiRequest } from './api-request-trust.ts'
 
 /** Configuration-plane events that reveal credential keys or authorization activity. */
-const LOOPBACK_HOST_EVENTS = new Set([
-  'authorization/started',
-  'authorization/settled',
-  'credentials/record-updated',
-])
+function isLoopbackHostEvent(event: string): boolean {
+  return event.startsWith('authorization/') || event.startsWith('credentials/')
+}
 
 /**
  * Decide whether one Host frame may reach this WebSocket request. Ordinary
@@ -21,6 +19,6 @@ const LOOPBACK_HOST_EVENTS = new Set([
  */
 export function hostFrameVisible(request: IncomingMessage, frame: HostFrame): boolean {
   return frame.type !== 'host/remote-event'
-    || !LOOPBACK_HOST_EVENTS.has(frame.event)
+    || !isLoopbackHostEvent(frame.event)
     || isTrustedApiRequest(request, [])
 }
