@@ -166,7 +166,6 @@ export interface IApiClient {
   }
   authorization: {
     list(payload: RequestPayload<'authorization.list'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'authorization.list'>>>
-    cancel(payload: RequestPayload<'authorization.cancel'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'authorization.cancel'>>>
     disconnect(payload: RequestPayload<'authorization.disconnect'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'authorization.disconnect'>>>
     begin(
       payload: Parameters<ApiProxy['authorization']['begin']>[0]['payload'],
@@ -233,7 +232,6 @@ const UNARY_VALUE_SCHEMAS: { [K in keyof RpcMethodMap]: z.ZodType<Wire<ResponseV
   'credentials.set': credentialsSetValueSchema,
   'credentials.unset': credentialsUnsetValueSchema,
   'authorization.list': authorizationListValueSchema,
-  'authorization.cancel': authorizationEmptyValueSchema,
   'authorization.disconnect': authorizationEmptyValueSchema,
   'llm.providers': llmProvidersValueSchema,
   'llm.models': llmModelsValueSchema,
@@ -518,7 +516,6 @@ export abstract class AbstractApiClient implements IApiClient {
 
   readonly authorization: IApiClient['authorization'] = {
     list: (payload, signal) => this.callUnary('authorization.list', payload, signal),
-    cancel: (payload, signal) => this.callUnary('authorization.cancel', payload, signal),
     disconnect: (payload, signal) => this.callUnary('authorization.disconnect', payload, signal),
     begin: (payload, signal, onOpen) => {
       const query = new URLSearchParams({ key: payload.key })

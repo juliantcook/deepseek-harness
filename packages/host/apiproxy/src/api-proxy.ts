@@ -3294,19 +3294,6 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         return ok(request, { entries })
       },
 
-      cancel(request) {
-        const authorization = ctx.get('authorization')
-        if (authorization === undefined || authorization.describe(request.payload.key) === undefined) {
-          return Promise.resolve(err(request, {
-            code: 'authorization-failed',
-            message: `no authorization flow is registered for "${request.payload.key}"`,
-            details: { key: request.payload.key, providerCode: 'NO_FLOW' },
-          }))
-        }
-        authorization.cancel(request.payload.key)
-        return Promise.resolve(ok(request, {}))
-      },
-
       async disconnect(request) {
         const authorization = ctx.get('authorization')
         const credentials = ctx.get('credentials')

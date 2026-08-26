@@ -125,7 +125,6 @@ function scriptedApi(overrides: {
     },
     authorization: {
       list: r => ok(r, { entries: [] }),
-      cancel: r => ok(r, {}),
       disconnect: r => ok(r, {}),
       begin: () => empty(),
       ...overrides.authorization,

@@ -32,7 +32,6 @@ export interface AuthorizationPromptResponse { answer: string }
 /** Authorization-domain unary and request-scoped stream methods. */
 export interface AuthorizationApi {
   list(request: RpcRequest<{}>): Promise<RpcResponse<{ entries: AuthorizationEntryView[] }>>
-  cancel(request: RpcRequest<{ key: CredentialKey }>): Promise<RpcResponse<{}>>
   disconnect(request: RpcRequest<{ key: CredentialKey }>): Promise<RpcResponse<{}>>
   begin(
     request: RpcRequest<{ key: CredentialKey; method?: string }>,

@@ -73,7 +73,6 @@ export interface RpcMethodMap {
   'credentials.set': CredentialsApi['set']
   'credentials.unset': CredentialsApi['unset']
   'authorization.list': AuthorizationApi['list']
-  'authorization.cancel': AuthorizationApi['cancel']
   'authorization.disconnect': AuthorizationApi['disconnect']
   'llm.providers': LlmApi['providers']
   'llm.models': LlmApi['models']

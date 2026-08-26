@@ -113,7 +113,6 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
 
   const cancel = (): void => {
     cancellation.current?.abort()
-    void api.authorization.cancel({ key: authorization.key })
   }
 
   const disconnect = (): void => {
@@ -169,18 +168,20 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
       )}
       {failure === undefined ? null : <p className={styles['error']}>{failure}</p>}
       <div className={styles['cardActions']}>
-        {busy
+        {ownedBusy
           ? <button type="button" className={styles['secondaryButton']} onClick={cancel}>{t('cancel')}</button>
-          : authorization.configured
-            ? (
-              <>
-                {!props.profileConfigured
-                  ? <button type="button" className={styles['primaryButton']} disabled={props.readOnly} onClick={retryActivation}>{t('authorizationActivate')}</button>
-                  : null}
-                <button type="button" className={styles['dangerButton']} disabled={!authorization.writable} onClick={disconnect}>{t('authorizationDisconnect')}</button>
-              </>
-            )
-            : <button type="button" className={styles['primaryButton']} disabled={props.readOnly} onClick={begin}>{t('authorizationSignIn')}</button>}
+          : authorization.inFlight
+            ? <button type="button" className={styles['primaryButton']} disabled>{t('authorizationSignIn')}</button>
+            : authorization.configured
+              ? (
+                <>
+                  {!props.profileConfigured
+                    ? <button type="button" className={styles['primaryButton']} disabled={props.readOnly} onClick={retryActivation}>{t('authorizationActivate')}</button>
+                    : null}
+                  <button type="button" className={styles['dangerButton']} disabled={!authorization.writable} onClick={disconnect}>{t('authorizationDisconnect')}</button>
+                </>
+              )
+              : <button type="button" className={styles['primaryButton']} disabled={props.readOnly} onClick={begin}>{t('authorizationSignIn')}</button>}
         <button type="button" className={styles['secondaryButton']} disabled={busy} onClick={() => { props.onClose(false) }}>{t('close')}</button>
       </div>
     </div>

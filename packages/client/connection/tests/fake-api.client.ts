@@ -221,7 +221,6 @@ export class FakeApiClient implements IApiClient {
 
   readonly authorization: IApiClient['authorization'] = {
     list: payload => this.record('authorization.list', payload, Promise.resolve(ok({ entries: [] }))),
-    cancel: payload => this.record('authorization.cancel', payload, Promise.resolve(ok({}))),
     disconnect: payload => this.record('authorization.disconnect', payload, Promise.resolve(ok({}))),
     begin: (payload) => {
       this.calls.push({ method: 'authorization.begin', payload })

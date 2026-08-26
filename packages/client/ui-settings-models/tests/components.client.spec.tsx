@@ -376,7 +376,7 @@ describe('ModelsSection', () => {
     await waitFor(() => { expect(popup.close).toHaveBeenCalledOnce() })
   })
 
-  it('follows refreshed authorization state while the card remains open', () => {
+  it("follows refreshed state without claiming another tab's attempt", () => {
     const scripted = scriptedFace()
     const controller = new ModelsSettingsStore(
       scripted.face as unknown as WireFace,
@@ -408,7 +408,8 @@ describe('ModelsSection', () => {
     expect(screen.getByRole('button', { name: en.authorizationSignIn })).toBeTruthy()
 
     view.rerender(card({ ...authorization, inFlight: true }))
-    expect(screen.getByRole('button', { name: en.cancel })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.cancel })).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.authorizationSignIn }).disabled).toBe(true)
 
     view.rerender(card({ ...authorization, configured: true }))
     expect(screen.getByRole('button', { name: en.authorizationDisconnect })).toBeTruthy()
