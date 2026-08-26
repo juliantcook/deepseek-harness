@@ -264,6 +264,66 @@ describe('ModelsSection', () => {
     expect(screen.queryByLabelText(en.keyInput)).toBeNull()
   })
 
+  it('keeps a consecutive prompt after the preceding answer is accepted', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const scripted = scriptedFace()
+    const releaseSecond = Promise.withResolvers<undefined>()
+    const acceptFirst = Promise.withResolvers<{ accepted: true }>()
+    scripted.face.authorization = {
+      ...scripted.face.authorization,
+      begin: async function* () {
+        yield {
+          rpcId: 'prompt-1',
+          payload: { type: 'authorization/prompt', prompt: { kind: 'text', message: 'First prompt' } },
+        }
+        await releaseSecond.promise
+        yield {
+          rpcId: 'prompt-2',
+          payload: { type: 'authorization/prompt', prompt: { kind: 'text', message: 'Second prompt' } },
+        }
+      },
+    } as never
+    scripted.face.respond.mockImplementation(() => {
+      releaseSecond.resolve(undefined)
+      return acceptFirst.promise
+    })
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    render(<AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={{
+        key: 'llm-pi-ai/openai-codex' as never,
+        label: 'ChatGPT (Codex)',
+        methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+        inFlight: false,
+        configured: false,
+        writable: true,
+      }}
+      profileConfigured={false}
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: en.authorizationSignIn }))
+    const first = await screen.findByLabelText('First prompt')
+    fireEvent.change(first, { target: { value: 'first answer' } })
+    fireEvent.click(screen.getByRole('button', { name: en.authorizationContinue }))
+    await screen.findByLabelText('Second prompt')
+
+    acceptFirst.resolve({ accepted: true })
+
+    await waitFor(() => { expect(screen.getByLabelText('Second prompt')).toBeTruthy() })
+  })
+
   it('renders nothing before the slot injects its dependencies', () => {
     const uninjected = {} as ModelsSectionProps
     render(<ModelsSection {...uninjected} />)

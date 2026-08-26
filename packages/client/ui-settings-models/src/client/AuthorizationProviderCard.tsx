@@ -105,7 +105,7 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
     void api.respond({ type: 'client-response', rpcId: prompt.rpcId, result: { ok: true, value: { answer } } })
       .then((receipt) => {
         if (!receipt.accepted) throw new Error(t('authorizationAnswerExpired'))
-        setPrompt(undefined)
+        setPrompt(current => current?.rpcId === prompt.rpcId ? undefined : current)
       })
       .catch((error: unknown) => { setFailure(error instanceof Error ? error.message : String(error)) })
   }
