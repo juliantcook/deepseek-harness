@@ -1,6 +1,6 @@
 /** Interactive authorization card for provider-owned browser sign-in flows. */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {
   AuthorizationEntryView, AuthorizationFrame, IApiClient, RpcId, SettingsNamespaceView,
@@ -39,6 +39,8 @@ export function AuthorizationProviderCard(props: AuthorizationProviderCardProps)
   const [answer, setAnswer] = useState('')
   const [failure, setFailure] = useState<string>()
   const cancellation = useRef<AbortController>()
+
+  useEffect(() => () => { cancellation.current?.abort() }, [])
 
   const activate = async (): Promise<void> => {
     if (!props.profileConfigured) {

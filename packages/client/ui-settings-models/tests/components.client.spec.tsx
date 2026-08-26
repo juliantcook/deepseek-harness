@@ -324,6 +324,58 @@ describe('ModelsSection', () => {
     await waitFor(() => { expect(screen.getByLabelText('Second prompt')).toBeTruthy() })
   })
 
+  it('cancels the authorization stream and closes its popup on unmount', async () => {
+    const popup = { opener: null, location: { href: '' }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(popup as never)
+    const scripted = scriptedFace()
+    let attemptSignal: AbortSignal | undefined
+    scripted.face.authorization = {
+      ...scripted.face.authorization,
+      begin: (_request: unknown, signal: AbortSignal) => (async function* () {
+        attemptSignal = signal
+        yield {
+          rpcId: 'prompt-1',
+          payload: { type: 'authorization/prompt', prompt: { kind: 'text', message: 'Active prompt' } },
+        }
+        await new Promise<undefined>((resolve) => {
+          signal.addEventListener('abort', () => { resolve(undefined) }, { once: true })
+        })
+      })(),
+    } as never
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    const view = render(<AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={{
+        key: 'llm-pi-ai/openai-codex' as never,
+        label: 'ChatGPT (Codex)',
+        methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+        inFlight: false,
+        configured: false,
+        writable: true,
+      }}
+      profileConfigured={false}
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: en.authorizationSignIn }))
+    await screen.findByLabelText('Active prompt')
+    view.unmount()
+
+    expect(attemptSignal?.aborted).toBe(true)
+    await waitFor(() => { expect(popup.close).toHaveBeenCalledOnce() })
+  })
+
   it('renders nothing before the slot injects its dependencies', () => {
     const uninjected = {} as ModelsSectionProps
     render(<ModelsSection {...uninjected} />)
