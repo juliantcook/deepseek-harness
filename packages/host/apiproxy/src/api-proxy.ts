@@ -3361,6 +3361,10 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
                   reject(new Error('the authorization prompt was withdrawn'))
                   push({ type: 'authorization/prompt-withdrawn', promptRpcId: rpcId })
                 }
+                if (promptSignal?.aborted === true) {
+                  onAbort()
+                  return
+                }
                 promptSignal?.addEventListener('abort', onAbort, { once: true })
                 pendingAuthorizationPrompts.set(rpcId, {
                   key: request.payload.key,

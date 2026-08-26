@@ -712,6 +712,46 @@ describe('authorization domain', () => {
     expect(disconnected).toMatchObject({ key, configured: false })
     abort.abort()
   })
+
+  it('withdraws an already-aborted prompt without retaining the key', async () => {
+    const ctx = await harness({ authorization: true })
+    const key = credentialKey('llm-pi-ai', 'openai-codex')
+    let attempt = 0
+    ctx.authorization.registerFlow({
+      key,
+      label: 'ChatGPT (Codex)',
+      methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+      async run(session) {
+        attempt += 1
+        if (attempt === 1) {
+          const promptController = new AbortController()
+          promptController.abort()
+          await session.prompt({ kind: 'text', message: 'Expired prompt', signal: promptController.signal })
+          return
+        }
+        await ctx.credentials.modifyRecord(key, () => Promise.resolve({
+          kind: 'grant', payload: { access: 'secret' },
+        }))
+      },
+    })
+    const api = createApiProxy(ctx, DEFAULTS)
+    const first: AuthorizationFrame[] = []
+    for await (const envelope of api.authorization.begin(request({ key }), new AbortController().signal)) {
+      first.push(envelope.payload)
+    }
+
+    expect(first.map(frame => frame.type)).toEqual([
+      'authorization/prompt-withdrawn',
+      'authorization/failed',
+    ])
+    expect(expectOk(await api.authorization.list(request({}))).entries[0]?.inFlight).toBe(false)
+
+    const second: AuthorizationFrame[] = []
+    for await (const envelope of api.authorization.begin(request({ key }), new AbortController().signal)) {
+      second.push(envelope.payload)
+    }
+    expect(second).toEqual([{ type: 'authorization/settled', status: 'authorized' }])
+  })
 })
 
 describe('llm domain', () => {
