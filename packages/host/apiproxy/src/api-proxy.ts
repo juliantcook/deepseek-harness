@@ -660,6 +660,7 @@ interface PendingQuestion {
 /** One request-owned authorization prompt awaiting a browser response. */
 interface PendingAuthorizationPrompt {
   key: CredentialKey
+  selectOptionIds: ReadonlySet<string> | undefined
   resolve(answer: string): void
   reject(error: Error): void
 }
@@ -3368,6 +3369,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
                 promptSignal?.addEventListener('abort', onAbort, { once: true })
                 pendingAuthorizationPrompts.set(rpcId, {
                   key: request.payload.key,
+                  selectOptionIds: prompt.kind === 'select'
+                    ? new Set(prompt.options.map(option => option.id))
+                    : undefined,
                   resolve(answer) {
                     promptSignal?.removeEventListener('abort', onAbort)
                     remove()
@@ -3759,7 +3763,10 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           return Promise.resolve({ accepted: true })
         }
         const parsed = authorizationPromptResponseSchema.safeParse(message.result.value)
-        if (!parsed.success) return Promise.resolve({ accepted: false, reason: 'bad-response' })
+        if (!parsed.success || (
+          authorizationPrompt.selectOptionIds !== undefined
+          && !authorizationPrompt.selectOptionIds.has(parsed.data.answer)
+        )) return Promise.resolve({ accepted: false, reason: 'bad-response' })
         authorizationPrompt.resolve(parsed.data.answer)
         return Promise.resolve({ accepted: true })
       }

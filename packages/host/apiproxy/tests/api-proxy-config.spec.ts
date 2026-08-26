@@ -752,6 +752,50 @@ describe('authorization domain', () => {
     }
     expect(second).toEqual([{ type: 'authorization/settled', status: 'authorized' }])
   })
+
+  it('accepts only an option offered by the correlated select prompt', async () => {
+    const ctx = await harness({ authorization: true })
+    const key = credentialKey('llm-pi-ai', 'openai-codex')
+    ctx.authorization.registerFlow({
+      key,
+      label: 'ChatGPT (Codex)',
+      methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+      async run(session) {
+        expect(await session.prompt({
+          kind: 'select',
+          message: 'Choose an account',
+          options: [
+            { id: 'personal', label: 'Personal' },
+            { id: 'team', label: 'Team' },
+          ],
+        })).toBe('team')
+        await ctx.credentials.modifyRecord(key, () => Promise.resolve({
+          kind: 'grant', payload: { access: 'secret' },
+        }))
+      },
+    })
+    const api = createApiProxy(ctx, DEFAULTS)
+    const frames: AuthorizationFrame[] = []
+    for await (const envelope of api.authorization.begin(request({ key }), new AbortController().signal)) {
+      frames.push(envelope.payload)
+      if (envelope.payload.type !== 'authorization/prompt') continue
+      expect(await api.respond({
+        type: 'client-response',
+        rpcId: envelope.rpcId,
+        result: { ok: true, value: { answer: 'forged-account' } },
+      })).toEqual({ accepted: false, reason: 'bad-response' })
+      expect(await api.respond({
+        type: 'client-response',
+        rpcId: envelope.rpcId,
+        result: { ok: true, value: { answer: 'team' } },
+      })).toEqual({ accepted: true })
+    }
+
+    expect(frames.map(frame => frame.type)).toEqual([
+      'authorization/prompt',
+      'authorization/settled',
+    ])
+  })
 })
 
 describe('llm domain', () => {
