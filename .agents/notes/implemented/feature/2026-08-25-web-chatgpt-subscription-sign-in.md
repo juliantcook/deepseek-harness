@@ -12,7 +12,7 @@ The pi-ai adapter could obtain and refresh a ChatGPT OAuth grant, but the Web Mo
 
 The Web bundle mounts the neutral authorization service and exposes its registered flows through a request-owned API proxy stream. The configurable-provider directory links `openai-codex` to its credential-record key; the Models page renders sign-in only from that metadata and remains protocol-neutral.
 
-One browser request owns each attempt's notices and prompts. Prompt frames use the existing correlated response channel, while cancellation only stops an attempt the stream actually claimed. Started, settled, and credential-record events are forwarded so other tabs refresh without joining or answering the owner's conversation. Secrets never appear in frames, logs, settings, or provider metadata.
+One browser request owns each attempt's notices and prompts. Prompt frames use the existing correlated response channel, while cancellation only stops an attempt the stream actually claimed. Started, settled, and credential-record events are forwarded to loopback Host downlinks so other local tabs refresh without joining or answering the owner's conversation; trusted-host connections receive no credential keys or sign-in activity. Secrets never appear in frames, logs, settings, or provider metadata.
 
 The Models card pre-opens a tab from the click gesture, navigates it when the flow supplies a URL, and always renders the URL as a fallback. Successful authorization writes the provider profile automatically. Disconnect deletes only the harness-owned grant; the profile remains. Reloading or closing the initiating page cancels its process-local attempt.
 

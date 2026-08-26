@@ -9,6 +9,7 @@ import type {
 import { RpcId } from '@deepseek-ai/dsh-host-apiproxy/api'
 import { HOST_EVENTS_PATH, MUX_EVENTS_PATH } from '../src/api-path.ts'
 import { WebSocketDownlinks } from '../src/websocket-downlink.ts'
+import { hostFrameVisible } from '../src/host-event-trust.ts'
 
 type MuxSource = (signal: AbortSignal) => AsyncIterable<RpcRequest<MuxFrame>>
 type HostSource = (signal: AbortSignal) => AsyncIterable<RpcRequest<HostFrame>>
@@ -76,6 +77,39 @@ async function acceptedSocket(downlinks: WebSocketDownlinks): Promise<WebSocket>
 }
 
 describe('WebSocket downlinks', () => {
+  it('keeps configuration events loopback-only while forwarding ordinary Host events remotely', async () => {
+    const downlinks = new WebSocketDownlinks(api(idle, async function * () {
+      yield {
+        rpcId: RpcId('host-privileged'),
+        payload: {
+          type: 'host/remote-event',
+          event: 'authorization/started',
+          args: ['llm-pi-ai/openai-codex' as never],
+        },
+      }
+      yield {
+        rpcId: RpcId('host-ordinary'),
+        payload: { type: 'host/remote-event', event: 'commands/change', args: [] },
+      }
+    }), hostFrameVisible)
+    const host = await serve(downlinks)
+    running.push(host.close)
+
+    const remote = new WebSocket(`${host.origin}${HOST_EVENTS_PATH}`, {
+      headers: { host: 'harness.example' },
+    })
+    expect(await read(remote)).toMatchObject({
+      rpcId: 'host-ordinary',
+      payload: { type: 'host/remote-event', event: 'commands/change' },
+    })
+
+    const loopback = new WebSocket(`${host.origin}${HOST_EVENTS_PATH}`)
+    expect(await read(loopback)).toMatchObject({
+      rpcId: 'host-privileged',
+      payload: { type: 'host/remote-event', event: 'authorization/started' },
+    })
+  })
+
   it('carries mux and host over independent downstream sockets and cancels each source on close', async () => {
     let muxAborted = false
     let hostAborted = false

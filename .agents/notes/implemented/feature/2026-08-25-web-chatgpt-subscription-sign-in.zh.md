@@ -12,7 +12,7 @@ pi-ai 适配器已经能够取得并刷新 ChatGPT OAuth grant，但 Web 模型�
 
 Web bundle 挂载中立的 authorization 服务，并通过由请求所有的 API proxy stream 暴露已注册 flow。可配置提供方目录把 `openai-codex` 与其 credential record key 关联；模型页只依据该元数据渲染登录，因此不包含协议知识。
 
-每个浏览器请求拥有一次尝试的 notice 与 prompt。prompt frame 使用现有的关联响应通道；取消操作只停止该 stream 实际取得的尝试。started、settled 与 credential-record 事件会被转发，使其他标签页刷新状态，但不能加入对话或代替所有者回答。secret 不会进入 frame、日志、settings 或提供方元数据。
+每个浏览器请求拥有一次尝试的 notice 与 prompt。prompt frame 使用现有的关联响应通道；取消操作只停止该 stream 实际取得的尝试。started、settled 与 credential-record 事件只会转发到回环 Host 下行，使本机其他标签页刷新状态，但不能加入对话或代替所有者回答；trusted-host 连接不会收到 credential key 或登录活动。secret 不会进入 frame、日志、settings 或提供方元数据。
 
 模型卡片从点击手势预先打开标签页，在 flow 提供 URL 时跳转，并始终把 URL 显示为备用链接。授权成功后自动写入提供方 profile。断开只删除运行环境自己的 grant，保留 profile。刷新或关闭发起页面会取消其进程内尝试。
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-25-web-chatgpt-subscription-sign-in.md
-2026-08-25-web-chatgpt-subscription-sign-in.md: 55a9758d1f99643e2448a74cb8b0ba4f1b10a4fe
-2026-08-25-web-chatgpt-subscription-sign-in.zh.md: 1743a84c9f2a11b02b34e65278b6aa8aba77a6b9
+2026-08-25-web-chatgpt-subscription-sign-in.md: 0a9c18ff894b0637420a15262ca1afd172fe71f9
+2026-08-25-web-chatgpt-subscription-sign-in.zh.md: 337397174c1b3b3ea0271240018b9893b8a861bc
