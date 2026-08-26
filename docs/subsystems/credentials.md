@@ -220,21 +220,36 @@ Source: [`packages/credentials/credentials/src/index.ts`](../../packages/credent
 
 #### `authorization/settled` — emit
 
-One authorization attempt has finished and released its key. Fires for every terminal outcome, failures included, so a surface watching a key it did not start (a second browser tab) learns the attempt is over.
+One authorization attempt released its credential key.
 
 ```ts cordis-catalog
 /**
- * One authorization attempt has finished and released its key. Fires for
- * every terminal outcome, failures included, so a surface watching a key it
- * did not start (a second browser tab) learns the attempt is over.
+ * One authorization attempt released its credential key.
  * @mode emit
- * @param key - the credential record the finished attempt was authorizing.
- * @param settlement - how it ended, including the `failed` case its caller sees as a thrown error.
+ * @param key - Credential record the finished flow writes.
+ * @param settlement - Terminal outcome visible to observers.
  */
 'authorization/settled'(key: CredentialKey, settlement: AuthorizationSettlement): void
 ```
 
-Source: [`packages/credentials/authorization/src/index.ts`](../../packages/credentials/authorization/src/index.ts)
+Source: [`packages/credentials/authorization/src/types.ts`](../../packages/credentials/authorization/src/types.ts)
+
+<a id="authorizationstarted--emit"></a>
+
+#### `authorization/started` — emit
+
+An authorization attempt claimed its credential key.
+
+```ts cordis-catalog
+/**
+ * An authorization attempt claimed its credential key.
+ * @mode emit
+ * @param key - Credential record the running flow will write.
+ */
+'authorization/started'(key: CredentialKey): void
+```
+
+Source: [`packages/credentials/authorization/src/types.ts`](../../packages/credentials/authorization/src/types.ts)
 
 <a id="credentials-events"></a>
 

@@ -9,9 +9,20 @@ import type {
 import { RpcId } from '@deepseek-ai/dsh-host-apiproxy/api'
 import { HOST_EVENTS_PATH, MUX_EVENTS_PATH } from '../src/api-path.ts'
 import { WebSocketDownlinks } from '../src/websocket-downlink.ts'
+import { hostFrameVisible } from '../src/host-event-trust.ts'
 
 type MuxSource = (signal: AbortSignal) => AsyncIterable<RpcRequest<MuxFrame>>
 type HostSource = (signal: AbortSignal) => AsyncIterable<RpcRequest<HostFrame>>
+
+const CONFIDENTIAL_EVENT_ARGS = {
+  'authorization/started': ['llm-pi-ai/openai-codex'],
+  'authorization/settled': ['llm-pi-ai/openai-codex', 'cancelled'],
+  'credentials/record-updated': ['llm-pi-ai/openai-codex'],
+  'credentials/reference-updated': ['OPENAI_API_KEY'],
+} as const
+
+const CONFIDENTIAL_EVENTS = Object.keys(CONFIDENTIAL_EVENT_ARGS) as
+  (keyof typeof CONFIDENTIAL_EVENT_ARGS)[]
 
 const running: (() => Promise<void>)[] = []
 
@@ -65,6 +76,19 @@ function read(socket: WebSocket): Promise<ServerRequest> {
   return once(socket, 'message').then(([data]) => JSON.parse(String(data)) as ServerRequest)
 }
 
+function readMany(socket: WebSocket, count: number): Promise<ServerRequest[]> {
+  return new Promise((resolve) => {
+    const messages: ServerRequest[] = []
+    const onMessage = (data: WebSocket.RawData): void => {
+      messages.push(JSON.parse((data as Buffer).toString()) as ServerRequest)
+      if (messages.length !== count) return
+      socket.off('message', onMessage)
+      resolve(messages)
+    }
+    socket.on('message', onMessage)
+  })
+}
+
 async function acceptedSocket(downlinks: WebSocketDownlinks): Promise<WebSocket> {
   const server = (downlinks as unknown as { server: { clients: Set<WebSocket> } }).server
   let accepted: WebSocket | undefined
@@ -76,6 +100,43 @@ async function acceptedSocket(downlinks: WebSocketDownlinks): Promise<WebSocket>
 }
 
 describe('WebSocket downlinks', () => {
+  it('keeps configuration events loopback-only while forwarding ordinary Host events remotely', async () => {
+    const downlinks = new WebSocketDownlinks(api(idle, async function * () {
+      for (const [index, event] of CONFIDENTIAL_EVENTS.entries()) {
+        yield {
+          rpcId: RpcId(`host-confidential-${String(index)}`),
+          payload: {
+            type: 'host/remote-event',
+            event,
+            args: [...CONFIDENTIAL_EVENT_ARGS[event]],
+          },
+        }
+      }
+      yield {
+        rpcId: RpcId('host-ordinary'),
+        payload: { type: 'host/remote-event', event: 'commands/change', args: [] },
+      }
+    }), hostFrameVisible)
+    const host = await serve(downlinks)
+    running.push(host.close)
+
+    const remote = new WebSocket(`${host.origin}${HOST_EVENTS_PATH}`, {
+      headers: { host: 'harness.example' },
+    })
+    expect(await read(remote)).toMatchObject({
+      rpcId: 'host-ordinary',
+      payload: { type: 'host/remote-event', event: 'commands/change' },
+    })
+
+    const loopback = new WebSocket(`${host.origin}${HOST_EVENTS_PATH}`)
+    expect(await readMany(loopback, CONFIDENTIAL_EVENTS.length)).toMatchObject(
+      CONFIDENTIAL_EVENTS.map((event, index) => ({
+        rpcId: `host-confidential-${String(index)}`,
+        payload: { type: 'host/remote-event', event },
+      })),
+    )
+  })
+
   it('carries mux and host over independent downstream sockets and cancels each source on close', async () => {
     let muxAborted = false
     let hostAborted = false

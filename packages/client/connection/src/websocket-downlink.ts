@@ -10,6 +10,7 @@ import type {
 import { RpcId } from '@deepseek-ai/dsh-host-apiproxy/api'
 
 type Frame = MuxFrame | HostFrame
+type HostFrameFilter = (request: IncomingMessage, frame: HostFrame) => boolean
 
 function serverRequest(frame: RpcRequest<Frame>): ServerRequest {
   return {
@@ -52,8 +53,14 @@ export class WebSocketDownlinks {
   private readonly server = new WebSocketServer({ noServer: true })
   private readonly pumps = new Set<Promise<void>>()
 
-  /** @param api - host API supplying the typed event streams. */
-  constructor(private readonly api: ApiProxy) {}
+  /**
+   * @param api - host API supplying the typed event streams.
+   * @param hostFrameFilter - per-upgrade Host-frame confidentiality policy.
+   */
+  constructor(
+    private readonly api: ApiProxy,
+    private readonly hostFrameFilter: HostFrameFilter = () => true,
+  ) {}
 
   /**
    * Upgrade one socket and pump the mux stream until either side closes.
@@ -75,10 +82,18 @@ export class WebSocketDownlinks {
    * @param head - Bytes already read after the upgrade headers.
    */
   handleHost(req: IncomingMessage, socket: Duplex, head: Buffer): void {
-    this.upgrade(req, socket, head, signal => this.api.events.host({
-      rpcId: RpcId(randomUUID()),
-      payload: {},
-    }, signal))
+    this.upgrade(req, socket, head, signal => this.visibleHostFrames(req, signal))
+  }
+
+  /** Host frames visible to one accepted upgrade request. */
+  private async * visibleHostFrames(
+    request: IncomingMessage,
+    signal: AbortSignal,
+  ): AsyncGenerator<RpcRequest<HostFrame>> {
+    const frames = this.api.events.host({ rpcId: RpcId(randomUUID()), payload: {} }, signal)
+    for await (const frame of frames) {
+      if (this.hostFrameFilter(request, frame.payload)) yield frame
+    }
   }
 
   /**

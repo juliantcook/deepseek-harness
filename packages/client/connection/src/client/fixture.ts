@@ -32,7 +32,7 @@ import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
 import type { CommandDescriptor, CommandExecution, CommandResult } from '@deepseek-ai/dsh-commands/types'
 import { deriveEventMessage, foldSurface } from '@deepseek-ai/dsh-session/surface'
 import type {
-  ApiProxy, ClientRequest, ClientResponse, HistoryEntry, HostFrame, MuxFrame, RpcReceipt,
+  ApiProxy, AuthorizationFrame, ClientRequest, ClientResponse, HistoryEntry, HostFrame, MuxFrame, RpcReceipt,
   ModelProviderGroup, ModelSelection, RpcRequest, RpcResponse, RpcResult, ServerRequest, ServerResponse, SessionSummary,
   ToolCallView, ToolEventView, ToolResultView, WorkspaceId, WorkspaceView,
 } from './api.ts'
@@ -3037,6 +3037,20 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         return ok(request, {})
       },
     },
+    authorization: {
+      list: request => ok(request, { entries: [] }),
+      disconnect: request => ok(request, {}),
+      begin: async function* (request) {
+        yield rpcRequest<AuthorizationFrame>({
+          type: 'authorization/failed',
+          error: {
+            code: 'authorization-failed',
+            message: `no authorization flow is registered for "${request.payload.key}"`,
+            details: { key: request.payload.key, providerCode: 'NO_FLOW' },
+          },
+        })
+      },
+    },
     llm: {
       providers: request => ok(request, {
         providers: [
@@ -3129,7 +3143,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
 
 /**
  * Fixture platform subclass: there is no HTTP at all, so instead of a doFetch transport it
- * overrides the protocol-level virtuals (callUnary/openMux/openHost/respond) to dispatch
+ * overrides the protocol-level virtuals (callUnary/openMux/openHost/openAuthorization/respond) to dispatch
  * straight into the in-memory ApiProxy — while still minting rpcIds, fabricating the four
  * named full forms, and feeding the same tap as a real carrier. TODO: delete when the fixture
  * moves to the isomorphic pipeline (InProcessApiClient over toFetchHandler(fixtureImpl)).
@@ -3224,6 +3238,8 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'credentials.describe': return this.api.credentials.describe(request)
       case 'credentials.set': return this.api.credentials.set(request)
       case 'credentials.unset': return this.api.credentials.unset(request)
+      case 'authorization.list': return this.api.authorization.list(request)
+      case 'authorization.disconnect': return this.api.authorization.disconnect(request)
       case 'llm.providers': return this.api.llm.providers(request)
       case 'llm.models': return this.api.llm.models(request)
       case 'llm.discoverModels': return this.api.llm.discoverModels(request, signal)
@@ -3246,7 +3262,15 @@ export class FixtureApiClient extends AbstractApiClient {
     return this.tapStream(this.api.events.host(rpcRequest(payload), signal), onOpen)
   }
 
-  private async *tapStream<F extends MuxFrame | HostFrame>(
+  protected override openAuthorization(
+    payload: Parameters<ApiProxy['authorization']['begin']>[0]['payload'],
+    signal: AbortSignal,
+    onOpen?: () => void,
+  ): AsyncIterable<RpcRequest<AuthorizationFrame>> {
+    return this.tapStream(this.api.authorization.begin(rpcRequest(payload), signal), onOpen)
+  }
+
+  private async *tapStream<F extends MuxFrame | HostFrame | AuthorizationFrame>(
     stream: AsyncIterable<RpcRequest<F>>,
     onOpen?: () => void,
   ): AsyncGenerator<RpcRequest<F>> {

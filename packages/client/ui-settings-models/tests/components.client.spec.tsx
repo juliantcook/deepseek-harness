@@ -14,6 +14,7 @@ import {
   DeepSeekModelsEditor, formatCapacity, modelDrafts, parseCapacity, validateDeepSeekModels,
 } from '../src/client/DeepSeekModelsEditor.tsx'
 import { apiKeyFailure } from '../src/client/apiKey.ts'
+import { AuthorizationProviderCard } from '../src/client/AuthorizationProviderCard.tsx'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { deriveKeyRef, ModelsSettingsStore } from '../src/client/store.ts'
 import type { ProviderRow } from '../src/client/store.ts'
@@ -179,6 +180,8 @@ function scriptedFace(overrides: {
       set,
       unset,
     },
+    authorization: { list: vi.fn(() => Promise.resolve(ok({ entries: [] }))) },
+    respond: vi.fn(),
   }
   return { face, update, replace, mutate, set, unset }
 }
@@ -230,6 +233,188 @@ async function mountDeepSeekCard(overrides: Parameters<typeof scriptedFace>[0] =
 }
 
 describe('ModelsSection', () => {
+  it('renders a ChatGPT subscription sign-in without an API-key field', () => {
+    const scripted = scriptedFace()
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    render(<AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={{
+        key: 'llm-pi-ai/openai-codex' as never,
+        label: 'ChatGPT (Codex)',
+        methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+        inFlight: false,
+        configured: false,
+        writable: true,
+      }}
+      profileConfigured={false}
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />)
+    expect(screen.getByRole('button', { name: en.authorizationSignIn })).toBeTruthy()
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  })
+
+  it('keeps a consecutive prompt after the preceding answer is accepted', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const scripted = scriptedFace()
+    const releaseSecond = Promise.withResolvers<undefined>()
+    const acceptFirst = Promise.withResolvers<{ accepted: true }>()
+    scripted.face.authorization = {
+      ...scripted.face.authorization,
+      begin: async function* () {
+        yield {
+          rpcId: 'prompt-1',
+          payload: { type: 'authorization/prompt', prompt: { kind: 'text', message: 'First prompt' } },
+        }
+        await releaseSecond.promise
+        yield {
+          rpcId: 'prompt-2',
+          payload: { type: 'authorization/prompt', prompt: { kind: 'text', message: 'Second prompt' } },
+        }
+      },
+    } as never
+    scripted.face.respond.mockImplementation(() => {
+      releaseSecond.resolve(undefined)
+      return acceptFirst.promise
+    })
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    render(<AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={{
+        key: 'llm-pi-ai/openai-codex' as never,
+        label: 'ChatGPT (Codex)',
+        methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+        inFlight: false,
+        configured: false,
+        writable: true,
+      }}
+      profileConfigured={false}
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: en.authorizationSignIn }))
+    const first = await screen.findByLabelText('First prompt')
+    fireEvent.change(first, { target: { value: 'first answer' } })
+    fireEvent.click(screen.getByRole('button', { name: en.authorizationContinue }))
+    await screen.findByLabelText('Second prompt')
+
+    acceptFirst.resolve({ accepted: true })
+
+    await waitFor(() => { expect(screen.getByLabelText('Second prompt')).toBeTruthy() })
+  })
+
+  it('cancels the authorization stream and closes its popup on unmount', async () => {
+    const popup = { opener: null, location: { href: '' }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(popup as never)
+    const scripted = scriptedFace()
+    let attemptSignal: AbortSignal | undefined
+    scripted.face.authorization = {
+      ...scripted.face.authorization,
+      begin: (_request: unknown, signal: AbortSignal) => (async function* () {
+        attemptSignal = signal
+        yield {
+          rpcId: 'prompt-1',
+          payload: { type: 'authorization/prompt', prompt: { kind: 'text', message: 'Active prompt' } },
+        }
+        await new Promise<undefined>((resolve) => {
+          signal.addEventListener('abort', () => { resolve(undefined) }, { once: true })
+        })
+      })(),
+    } as never
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    const view = render(<AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={{
+        key: 'llm-pi-ai/openai-codex' as never,
+        label: 'ChatGPT (Codex)',
+        methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+        inFlight: false,
+        configured: false,
+        writable: true,
+      }}
+      profileConfigured={false}
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: en.authorizationSignIn }))
+    await screen.findByLabelText('Active prompt')
+    view.unmount()
+
+    expect(attemptSignal?.aborted).toBe(true)
+    await waitFor(() => { expect(popup.close).toHaveBeenCalledOnce() })
+  })
+
+  it("follows refreshed state without claiming another tab's attempt", () => {
+    const scripted = scriptedFace()
+    const controller = new ModelsSettingsStore(
+      scripted.face as unknown as WireFace,
+      settingsSchema,
+      new SettingsDescribeMirror(scripted.face as never),
+    )
+    const authorization = {
+      key: 'llm-pi-ai/openai-codex' as never,
+      label: 'ChatGPT (Codex)',
+      methods: [{ id: 'oauth', label: 'Sign in with ChatGPT' }],
+      inFlight: false,
+      configured: false,
+      writable: true,
+    }
+    const card = (state: typeof authorization) => <AuthorizationProviderCard
+      provider="openai-codex"
+      displayName="ChatGPT (Codex)"
+      settingsPath={['providers', 'openai-codex']}
+      namespace={wireNamespaces()[2] as SettingsNamespaceView}
+      authorization={state}
+      profileConfigured
+      api={scripted.face as never}
+      controller={controller}
+      readOnly={false}
+      t={t}
+      onClose={vi.fn()}
+    />
+    const view = render(card(authorization))
+    expect(screen.getByRole('button', { name: en.authorizationSignIn })).toBeTruthy()
+
+    view.rerender(card({ ...authorization, inFlight: true }))
+    expect(screen.queryByRole('button', { name: en.cancel })).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.authorizationSignIn }).disabled).toBe(true)
+
+    view.rerender(card({ ...authorization, configured: true }))
+    expect(screen.getByRole('button', { name: en.authorizationDisconnect })).toBeTruthy()
+  })
+
   it('renders nothing before the slot injects its dependencies', () => {
     const uninjected = {} as ModelsSectionProps
     render(<ModelsSection {...uninjected} />)
@@ -315,6 +500,7 @@ describe('ModelsSection', () => {
       removable: false,
       apiKeyEnv: 'X',
       credential,
+      authorization: undefined,
     })
     expect(needsSetup(row(undefined), false)).toBe(true)
     expect(needsSetup(row({ configured: true, writable: true }), false)).toBe(false)

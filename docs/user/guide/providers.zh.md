@@ -18,6 +18,12 @@
 
 使用原生认证的提供方需要各自的原生凭据。Bedrock、Vertex、Azure 和 Codex 分别使用 AWS 凭据与区域、ADC 项目、`api-version` 和 OAuth；只填写 API 密钥字段无法完成配置。
 
+### 使用 ChatGPT 订阅访问 Codex
+
+选择**添加提供方**，选取 **ChatGPT (Codex)**，再选择**使用 ChatGPT 登录**。运行环境会在新标签页中打开 ChatGPT 授权页面，并在卡片中保留备用链接。完成浏览器流程，并回答卡片中出现的任何问题。登录成功后会自动启用 `openai-codex` 提供方，不需要 OpenAI API 密钥。
+
+运行环境会将自己的可续期 grant 存储在 `$DSH_HOME/.credentials.yaml` 中。它不会读取 Codex CLI 的登录缓存，因此在这里登录或断开不会改变 CLI 会话。**断开 ChatGPT**会删除已存储的 grant，但保留提供方配置，以便再次连接。登录期间刷新或关闭模型页会取消本次尝试；请从卡片重新开始。
+
 ## 添加自定义提供方
 
 对于公司网关、自建服务器或已安装目录中不存在的提供方，选择**添加自定义提供方**。提供小写 Provider ID、基础 URL、API 协议、凭据和至少一个模型。

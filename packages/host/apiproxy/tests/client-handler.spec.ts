@@ -27,6 +27,7 @@ function scriptedApi(overrides: {
   goals?: Partial<ApiProxy['goals']>
   settings?: Partial<ApiProxy['settings']>
   credentials?: Partial<ApiProxy['credentials']>
+  authorization?: Partial<ApiProxy['authorization']>
   llm?: Partial<ApiProxy['llm']>
   respond?: ApiProxy['respond']
 } = {}): ApiProxy {
@@ -121,6 +122,12 @@ function scriptedApi(overrides: {
       set: err,
       unset: err,
       ...overrides.credentials,
+    },
+    authorization: {
+      list: r => ok(r, { entries: [] }),
+      disconnect: r => ok(r, {}),
+      begin: () => empty(),
+      ...overrides.authorization,
     },
     llm: {
       providers: r => ok(r, { providers: [] }),

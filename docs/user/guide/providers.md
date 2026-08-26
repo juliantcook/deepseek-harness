@@ -18,6 +18,12 @@ Choose **Add provider**, select a provider such as Anthropic or OpenAI, enter it
 
 Providers with native authentication need their native credentials instead. Bedrock, Vertex, Azure, and Codex use AWS credentials and a region, an ADC project, an `api-version`, and OAuth respectively; filling only the API-key field does not configure them.
 
+### Use a ChatGPT subscription for Codex
+
+Choose **Add provider**, select **ChatGPT (Codex)**, then choose **Sign in with ChatGPT**. The harness opens the ChatGPT authorization page in a new tab and keeps a fallback link visible in the card. Complete the browser flow and answer any prompt shown in the card. A successful sign-in activates the `openai-codex` provider automatically; no OpenAI API key is required.
+
+The harness stores its own renewable grant in `$DSH_HOME/.credentials.yaml`. It does not read the Codex CLI login cache, so signing in or out here does not change the CLI session. **Disconnect ChatGPT** deletes the stored grant but keeps the provider profile, ready to reconnect. Reloading or closing the Models page during sign-in cancels that attempt; start it again from the card.
+
 ## Add a custom provider
 
 Choose **Add a custom provider** for a company gateway, self-hosted server, or provider absent from the installed catalog. Supply a lowercase Provider ID, base URL, API protocol, credential, and at least one model.

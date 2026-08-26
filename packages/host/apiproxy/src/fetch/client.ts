@@ -6,7 +6,7 @@
  */
 
 import type { z } from 'zod'
-import type { ApiProxy, HostFrame, MuxFrame } from '../api/index.ts'
+import type { ApiProxy, AuthorizationFrame, HostFrame, MuxFrame } from '../api/index.ts'
 import type { RequestPayload, ResponseValue, RpcMethodMap } from '../api/rpc-map.ts'
 import type { ClientRequest, ClientResponse, RpcMessage, RpcReceipt, RpcRequest, RpcResponse, ServerRequest } from '../api/rpc.ts'
 import { RpcId } from '../api/rpc.ts'
@@ -61,6 +61,9 @@ import {
   credentialsDescribeValueSchema, credentialsSetValueSchema, credentialsUnsetValueSchema,
 } from '../api/credentials.schema.ts'
 import { llmDiscoverModelsValueSchema, llmModelsValueSchema, llmProvidersValueSchema } from '../api/llm.schema.ts'
+import {
+  authorizationEmptyValueSchema, authorizationFrameSchema, authorizationListValueSchema,
+} from '../api/authorization.schema.ts'
 import {
   subagentHistoryValueSchema,
   subagentInterruptValueSchema,
@@ -161,6 +164,15 @@ export interface IApiClient {
     models(payload: RequestPayload<'llm.models'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'llm.models'>>>
     discoverModels(payload: RequestPayload<'llm.discoverModels'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'llm.discoverModels'>>>
   }
+  authorization: {
+    list(payload: RequestPayload<'authorization.list'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'authorization.list'>>>
+    disconnect(payload: RequestPayload<'authorization.disconnect'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'authorization.disconnect'>>>
+    begin(
+      payload: Parameters<ApiProxy['authorization']['begin']>[0]['payload'],
+      signal: AbortSignal,
+      onOpen?: () => void,
+    ): AsyncIterable<RpcRequest<AuthorizationFrame>>
+  }
   /** client-response passthrough (rpcId is a backfill of the server-request's id — never minted here). */
   respond(message: ClientResponse, signal?: AbortSignal): Promise<RpcReceipt>
 }
@@ -219,6 +231,8 @@ const UNARY_VALUE_SCHEMAS: { [K in keyof RpcMethodMap]: z.ZodType<Wire<ResponseV
   'credentials.describe': credentialsDescribeValueSchema,
   'credentials.set': credentialsSetValueSchema,
   'credentials.unset': credentialsUnsetValueSchema,
+  'authorization.list': authorizationListValueSchema,
+  'authorization.disconnect': authorizationEmptyValueSchema,
   'llm.providers': llmProvidersValueSchema,
   'llm.models': llmModelsValueSchema,
   'llm.discoverModels': llmDiscoverModelsValueSchema,
@@ -359,6 +373,17 @@ export abstract class AbstractApiClient implements IApiClient {
     return this.readSse('/api/events.host', signal, hostFrameSchema, onOpen)
   }
 
+  /** Authorization stream opener; virtual for in-process fixture carriers. */
+  protected openAuthorization(
+    payload: Parameters<ApiProxy['authorization']['begin']>[0]['payload'],
+    signal: AbortSignal,
+    onOpen?: () => void,
+  ): AsyncIterable<RpcRequest<AuthorizationFrame>> {
+    const query = new URLSearchParams({ key: payload.key })
+    if (payload.method !== undefined) query.set('method', payload.method)
+    return this.readSse(`/api/authorization.begin?${query}`, signal, authorizationFrameSchema, onOpen)
+  }
+
   /**
    * SSE protocol path: streaming fetch (not EventSource), '\n\n' framing, ServerRequest envelope +
    * frame-schema parse, tap, narrow yield. onOpen fires once the response headers are in and the
@@ -366,7 +391,7 @@ export abstract class AbstractApiClient implements IApiClient {
    * either parse level is reported and skipped (one corrupt frame must not kill the stream; the
    * client's gap detection covers whatever the frame carried).
    */
-  protected async *readSse<F extends MuxFrame | HostFrame>(
+  protected async *readSse<F extends MuxFrame | HostFrame | AuthorizationFrame>(
     path: string,
     signal: AbortSignal,
     frameSchema: z.ZodType<F>,
@@ -498,6 +523,12 @@ export abstract class AbstractApiClient implements IApiClient {
     providers: (payload, signal) => this.callUnary('llm.providers', payload, signal),
     models: (payload, signal) => this.callUnary('llm.models', payload, signal),
     discoverModels: (payload, signal) => this.callUnary('llm.discoverModels', payload, signal),
+  }
+
+  readonly authorization: IApiClient['authorization'] = {
+    list: (payload, signal) => this.callUnary('authorization.list', payload, signal),
+    disconnect: (payload, signal) => this.callUnary('authorization.disconnect', payload, signal),
+    begin: (payload, signal, onOpen) => this.openAuthorization(payload, signal, onOpen),
   }
 
   readonly events: IApiClient['events'] = {

@@ -1154,4 +1154,29 @@ describe('FixtureApiClient (protocol-level fake carrier)', () => {
     habort.abort()
     if (raced === 'idle') await hostIterator.return?.(undefined)
   })
+
+  it('opens authorization streams through the in-memory fixture carrier', async () => {
+    const client = new FixtureApiClient()
+    const order: string[] = []
+    const abort = new AbortController()
+    const frames = await collect(
+      client.authorization.begin(
+        { key: 'llm-pi-ai/openai-codex' as never },
+        abort.signal,
+        () => { order.push('open') },
+      ),
+      abort,
+      collected => collected.length === 1,
+    )
+
+    expect(order).toEqual(['open'])
+    expect(frames).toEqual([{
+      type: 'authorization/failed',
+      error: {
+        code: 'authorization-failed',
+        message: 'no authorization flow is registered for "llm-pi-ai/openai-codex"',
+        details: { key: 'llm-pi-ai/openai-codex', providerCode: 'NO_FLOW' },
+      },
+    }])
+  })
 })

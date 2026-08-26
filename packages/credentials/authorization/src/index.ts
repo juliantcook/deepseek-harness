@@ -45,17 +45,6 @@ declare module '@deepseek-ai/cordis' {
     authorization: AuthorizationService
   }
 
-  interface Events {
-    /**
-     * One authorization attempt has finished and released its key. Fires for
-     * every terminal outcome, failures included, so a surface watching a key it
-     * did not start (a second browser tab) learns the attempt is over.
-     * @mode emit
-     * @param key - the credential record the finished attempt was authorizing.
-     * @param settlement - how it ended, including the `failed` case its caller sees as a thrown error.
-     */
-    'authorization/settled'(key: CredentialKey, settlement: AuthorizationSettlement): void
-  }
 }
 
 /** Stable error taxonomy for authorization failures. */
@@ -299,6 +288,7 @@ export class AuthorizationService extends Service {
     this.running.set(key, { controller })
     let settlement: AuthorizationSettlement = 'failed'
     try {
+      this.announceStarted(key)
       const outcome = await this.attempt(flow, method, controller.signal, request.interaction)
       settlement = outcome.status
       return outcome
@@ -309,6 +299,33 @@ export class AuthorizationService extends Service {
       // next attempt is not refused by the one that just finished.
       this.settle(key, settlement)
     }
+  }
+
+  /**
+   * Fan `authorization/started` out without letting one observer strand the
+   * claimed key. Invariant failures still reach the harness after every
+   * listener runs; `begin()` then releases the key through its `finally`.
+   */
+  private announceStarted(key: CredentialKey): void {
+    let invariantFailure: unknown
+    const args = ['authorization/started', key]
+    for (const listener of this.ctx.events.dispatch('emit', args) as Array<(...listenerArgs: unknown[]) => unknown>) {
+      try {
+        const returned = listener(key)
+        if (returned != null && typeof (returned as PromiseLike<unknown>).then === 'function') {
+          void Promise.resolve(returned as PromiseLike<unknown>).then(undefined, (error: unknown) => {
+            this.warnListenerFailure('started', key, error)
+          })
+        }
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === 'INVARIANT') {
+          invariantFailure ??= error
+          continue
+        }
+        this.warnListenerFailure('started', key, error)
+      }
+    }
+    if (invariantFailure !== undefined) throw invariantFailure as Error
   }
 
   /* jscpd:ignore-start -- deliberate symmetry with the credentials seam's
@@ -332,7 +349,7 @@ export class AuthorizationService extends Service {
         const returned = listener(key, settlement)
         if (returned != null && typeof (returned as PromiseLike<unknown>).then === 'function') {
           void Promise.resolve(returned as PromiseLike<unknown>).then(undefined, (error: unknown) => {
-            this.warnSettledListenerFailure(key, error)
+            this.warnListenerFailure('settled', key, error)
           })
         }
       } catch (error) {
@@ -340,7 +357,7 @@ export class AuthorizationService extends Service {
           invariantFailure ??= error
           continue
         }
-        this.warnSettledListenerFailure(key, error)
+        this.warnListenerFailure('settled', key, error)
       }
     }
     if (invariantFailure !== undefined) throw invariantFailure as Error
@@ -348,8 +365,8 @@ export class AuthorizationService extends Service {
   /* jscpd:ignore-end */
 
   /** Contained-listener diagnostic shared by the sync and async failure paths. */
-  private warnSettledListenerFailure(key: CredentialKey, error: unknown): void {
-    this.ctx.logger.warn('authorization: an authorization/settled listener for "%s" failed', key)
+  private warnListenerFailure(event: 'started' | 'settled', key: CredentialKey, error: unknown): void {
+    this.ctx.logger.warn('authorization: an authorization/%s listener for "%s" failed', event, key)
     this.ctx.logger.warn(error)
   }
 

@@ -16,7 +16,10 @@
  */
 export const API_REMOTE_FORWARDED_EVENTS = [
   'agent-preset/selected',
+  'authorization/started',
+  'authorization/settled',
   'commands/change',
+  'credentials/record-updated',
   'credentials/reference-updated',
   'cordis/request-run',
   'cordis/request-run-resolved',
